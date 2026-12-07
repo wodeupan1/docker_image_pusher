@@ -1,3 +1,4 @@
 # ascensionoid/hermes-suite
 smanx/deepseek-harness:admin-latest
 ghcr.io/wodeupan1/opencode-debian:latest
+uniterm/uniterm:latest
