@@ -37,7 +37,7 @@ jobs:
     strategy:
       matrix:
         image: ${{ fromJSON(needs.generate-matrix.outputs.images) }}
-      max-parallel: 2          # 可调整并发数
+      max-parallel: 1          # 可调整并发数
       fail-fast: false         # 某个镜像失败不影响其他镜像
 
     steps:
