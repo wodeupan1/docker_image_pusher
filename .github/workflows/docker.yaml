@@ -15,7 +15,7 @@ env:
   # 可选：配置 Docker Hub 账号，避免匿名拉取被限流
   DOCKERHUB_USER: "${{ secrets.DOCKERHUB_USER }}"
   DOCKERHUB_TOKEN: "${{ secrets.DOCKERHUB_TOKEN }}"
-  WEBHOOK_URL: "${{ secrets.WEBHOOK_URL }}" # 在 Secrets 中配置飞书或企微地址
+  WEBHOOK_URL: "${{ secrets.WEBHOOK_URL }}" # 可选：飞书/企微机器人地址
 
 jobs:
   build:
@@ -25,8 +25,13 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v4
 
-      # 不再需要 Maximize build space / Restart docker：
-      # skopeo 在仓库之间直接复制，不经过本地 Docker 存储，几乎不占磁盘
+      # runner 自带 skopeo 1.13.3 太旧：没有 --dest-force-compress-format，
+      # 且 zstd->gzip 转换 bug 到 1.14.0 才修复，这里换用新版静态二进制
+      - name: Install newer skopeo
+        run: |
+          curl -fsSL -o /tmp/skopeo https://github.com/lework/skopeo-binary/releases/download/v1.22.4/skopeo-linux-amd64
+          sudo install -m 755 /tmp/skopeo /usr/local/bin/skopeo
+          skopeo --version
 
       - name: Sync and Push to Aliyun
         id: sync_step
@@ -54,25 +59,17 @@ jobs:
 
               raw_image=$(echo "$line" | awk '{print $NF}')
               full_image="${raw_image%%@*}"
+
+              # 保留原镜像名：只取最后一段，不做任何改名/加前缀
+              #   enterpilot/gomodel:latest -> gomodel:latest
+              #   mysql:8.0                 -> mysql:8.0
               image_name_tag=$(echo "$full_image" | awk -F'/' '{print $NF}')
 
-              # 去掉 Docker Hub 的默认前缀，官方镜像（node、nginx、elasticsearch）不加任何前缀
-              #   node:18-alpine                -> node:18-alpine
-              #   openmetadata/server:2.0.1     -> openmetadata_server:2.0.1
-              path="${full_image#docker.io/}"
-              path="${path#library/}"
-              if [[ "$path" == *"/"* ]]; then
-                  org_part=$(echo "$path" | sed "s|\/${image_name_tag}||" | tr '/' '_')
-                  repo_base="${org_part}_${image_name_tag}"
-              else
-                  repo_base="${image_name_tag}"
-              fi
-
-              # 非 amd64 的镜像在名字里加上架构后缀，避免和 amd64 版本互相覆盖
+              # 仅当显式指定非 amd64 架构时，在 tag 后加架构后缀，避免互相覆盖
               suffix=""
               [[ "$arch" != "amd64" ]] && suffix="-${arch}"
 
-              new_repo_name="${repo_base}${suffix}"
+              new_repo_name="${image_name_tag}${suffix}"
               target_image="$ALIYUN_REGISTRY/$ALIYUN_NAME_SPACE/$new_repo_name"
 
               # 目标已存在则跳过
@@ -83,9 +80,10 @@ jobs:
               fi
 
               echo ">>> Copy: $full_image ($arch) -> $new_repo_name"
-              # 仓库到仓库直接复制，不解压、不落 Docker 存储
+              # 强制转 gzip：阿里云个人版不收 zstd 压缩层（blob type invalid）
               if skopeo copy --retry-times 3 \
                    --override-os linux --override-arch "$arch" \
+                   --dest-compress-format gzip --dest-force-compress-format \
                    "${SRC_CREDS[@]}" \
                    --dest-creds "$ALIYUN_REGISTRY_USER:$ALIYUN_REGISTRY_PASSWORD" \
                    "docker://$full_image" "docker://$target_image"; then
@@ -105,7 +103,7 @@ jobs:
             echo 'EOF'
           } >> $GITHUB_ENV
 
-          # 有失败时让这次运行显示为失败，方便在 Actions 列表里一眼看到
+          # 有失败时让这次运行显示为失败
           [[ "$FAILURE_COUNT" -eq 0 ]]
 
       - name: 发送 Webhook 通知
@@ -113,7 +111,6 @@ jobs:
         run: |
           if [ -z "$WEBHOOK_URL" ]; then exit 0; fi
 
-          # 上一步中途出错时这两个变量可能为空，给默认值
           S_COUNT=${{ env.SUCCESS_COUNT || 0 }}
           F_COUNT=${{ env.FAILURE_COUNT || 0 }}
 
@@ -135,7 +132,7 @@ jobs:
           ${{ env.SYNC_RESULT }}
 
           📊 统计: 成功 $S_COUNT | 失败 $F_COUNT
-          🔗 详情: [查看 GitHub Action 日志](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
+          🔗 详情: 查看 GitHub Action 日志
           EOF
           )
 
