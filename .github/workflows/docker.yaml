@@ -5,9 +5,9 @@ on:
     branches: [ main ]
     paths:
       - 'images.txt'
-  schedule:
-    # 如需定时执行，取消下面注释（cron 使用 UTC 时区）
-    # - cron: '0 2 * * *'
+  # 如需定时执行，取消下面两行注释（cron 使用 UTC 时区）
+  # schedule:
+  #   - cron: '0 2 * * *'
   workflow_dispatch:
 
 jobs:
@@ -37,15 +37,15 @@ jobs:
     strategy:
       matrix:
         image: ${{ fromJSON(needs.generate-matrix.outputs.images) }}
-      max-parallel: 2          # 可调整并发数；如需更快可设为 4，但消耗更多 Actions 分钟
-      fail-fast: false         # 某个镜像失败不影响其他镜像继续推送
+      max-parallel: 2          # 可调整并发数
+      fail-fast: false         # 某个镜像失败不影响其他镜像
 
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
 
       # ----------------------------------------------------------
-      # 磁盘清理（保留原项目逻辑 + 增加更激进的清理）
+      # 磁盘清理
       # ----------------------------------------------------------
       - name: Before freeing up disk space
         run: |
@@ -89,7 +89,7 @@ jobs:
 
           IMAGE="${{ matrix.image }}"
 
-          # 处理 --platform= 前缀（原项目支持的多架构写法）
+          # 处理 --platform= 前缀
           PLATFORM=""
           if [[ "$IMAGE" == --platform=* ]]; then
             PLATFORM="${IMAGE%% *}"
@@ -99,7 +99,6 @@ jobs:
           echo "Pulling: $PLATFORM $IMAGE"
           docker pull $PLATFORM "$IMAGE"
 
-          # 目标镜像名：仓库地址 / 命名空间 / 镜像名
           TARGET="$ALIYUN_REGISTRY/$ALIYUN_NAME_SPACE/${IMAGE##*/}"
 
           docker tag "$IMAGE" "$TARGET"
@@ -108,7 +107,7 @@ jobs:
           echo "✅ Pushed: $IMAGE → $TARGET"
 
       # ----------------------------------------------------------
-      # 推送后清理，避免残留影响（对矩阵 leg 非必须，但无害）
+      # 推送后清理
       # ----------------------------------------------------------
       - name: Prune after push
         if: always()
