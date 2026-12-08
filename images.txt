@@ -3,5 +3,5 @@
 ghcr.io/wodeupan1/opencode-debian:latest
 uniterm/uniterm:latest
 uusec/waf:latest
-enterpilot/gomodel:latest
+--platform=linux/arm64 enterpilot/gomodel:latest
 samwaf/samwaf:latest
