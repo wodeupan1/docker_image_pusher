@@ -35,8 +35,8 @@ jobs:
         remove-dotnet: 'true'
         remove-haskell: 'true'
         # 如果空间还是不够用，可以把以下开启，清理出更多空间
-        # remove-android: 'true'
-        # remove-codeql: 'true'
+        remove-android: 'true'
+        remove-codeql: 'true'
         build-mount-path: '/var/lib/docker/'
 
     - name: Restart docker
@@ -155,3 +155,9 @@ jobs:
             echo "=============================================================================="     
             
         done < images.txt
+        
+    - name: Prune Docker after push
+      if: always()  # 即使推送失败也清理
+      run: |
+        docker system prune -af --volumes
+        docker builder prune -af
