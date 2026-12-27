@@ -5,4 +5,4 @@ uniterm/uniterm:latest
 uusec/waf:latest
 samwaf/samwaf:latest
 # ghcr.io/tbphp/gpt-load:2
-ghcr.io/forge-z/pi-roam-docker:latest
+ghcr.io/agegr/pi-web:latest
