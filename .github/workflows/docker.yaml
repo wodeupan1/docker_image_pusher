@@ -45,14 +45,73 @@ jobs:
         uses: actions/checkout@v4
 
       # ----------------------------------------------------------
+      # 更新检测：对比源镜像与阿里云镜像的 config digest
+      # 相同则跳过后续所有步骤（含磁盘清理、拉取、推送）
+      # ----------------------------------------------------------
+      - name: Check if image is up-to-date
+        id: check
+        env:
+          ALIYUN_REGISTRY: ${{ secrets.ALIYUN_REGISTRY }}
+          ALIYUN_NAME_SPACE: ${{ secrets.ALIYUN_NAME_SPACE }}
+          ALIYUN_REGISTRY_USER: ${{ secrets.ALIYUN_REGISTRY_USER }}
+          ALIYUN_REGISTRY_PASSWORD: ${{ secrets.ALIYUN_REGISTRY_PASSWORD }}
+        run: |
+          IMAGE="${{ matrix.image }}"
+
+          # 处理 --platform= 前缀（与推送步骤保持一致）
+          PLATFORM=""
+          if [[ "$IMAGE" == --platform=* ]]; then
+            PLATFORM="${IMAGE%% *}"
+            IMAGE="${IMAGE#* }"
+          fi
+          PLATFORM_SPEC="${PLATFORM#--platform=}"
+          PLATFORM_SPEC="${PLATFORM_SPEC:-linux/amd64}"
+
+          TARGET="$ALIYUN_REGISTRY/$ALIYUN_NAME_SPACE/${IMAGE##*/}"
+
+          echo "$ALIYUN_REGISTRY_PASSWORD" | docker login "$ALIYUN_REGISTRY" \
+            -u "$ALIYUN_REGISTRY_USER" --password-stdin
+
+          # 源镜像 config digest（多架构列表按平台选取）
+          SRC_CONFIG=$(docker manifest inspect --verbose "$IMAGE" | jq -r --arg p "$PLATFORM_SPEC" '
+            def plat_match($p):
+              ($p | split("/")) as $s
+              | (.Descriptor.platform // {}) as $d
+              | ($d.os == $s[0]) and ($d.architecture == $s[1])
+                and (if ($s | length) > 2 then ($d.variant // "") == $s[2] else true end);
+            (if type == "array" then (map(select(plat_match($p))) | .[0] // empty) else . end)
+            | (.SchemaV2Manifest.config.digest // .OCIManifest.config.digest // empty)
+          ') || SRC_CONFIG=""
+
+          # 阿里云目标镜像 config digest（仓库不存在/首次同步时为空）
+          DST_CONFIG=$(docker manifest inspect --verbose "$TARGET" 2>/dev/null | jq -r '
+            (if type == "array" then .[0] else . end)
+            | (.SchemaV2Manifest.config.digest // .OCIManifest.config.digest // empty)
+          ') || DST_CONFIG=""
+
+          echo "源镜像 config digest: ${SRC_CONFIG:-<获取失败>}"
+          echo "阿里云 config digest: ${DST_CONFIG:-<不存在>}"
+
+          if [ -n "$SRC_CONFIG" ] && [ "$SRC_CONFIG" = "$DST_CONFIG" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "⏭️ 镜像未更新，跳过拉取与推送: $IMAGE"
+            echo "⏭️ **$IMAGE** 未更新，已跳过" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            echo "🔄 需要同步: $IMAGE → $TARGET"
+          fi
+
+      # ----------------------------------------------------------
       # 磁盘清理
       # ----------------------------------------------------------
       - name: Before freeing up disk space
+        if: success() && steps.check.outputs.skip != 'true'
         run: |
           echo "Before freeing up disk space"
           df -hT
 
       - name: Maximize build space
+        if: success() && steps.check.outputs.skip != 'true'
         uses: easimon/maximize-build-space@master
         with:
           root-reserve-mb: 2048
@@ -64,9 +123,11 @@ jobs:
           build-mount-path: '/var/lib/docker/'
 
       - name: Restart docker
+        if: success() && steps.check.outputs.skip != 'true'
         run: sudo service docker restart
 
       - name: Aggressive disk cleanup
+        if: success() && steps.check.outputs.skip != 'true'
         run: |
           sudo docker system prune -af --volumes || true
           sudo apt-get clean
@@ -76,6 +137,7 @@ jobs:
       # 拉取、重命名、推送到阿里云
       # ----------------------------------------------------------
       - name: Pull, tag and push one image
+        if: success() && steps.check.outputs.skip != 'true'
         env:
           ALIYUN_REGISTRY: ${{ secrets.ALIYUN_REGISTRY }}
           ALIYUN_NAME_SPACE: ${{ secrets.ALIYUN_NAME_SPACE }}
@@ -110,7 +172,7 @@ jobs:
       # 推送后清理
       # ----------------------------------------------------------
       - name: Prune after push
-        if: always()
+        if: always() && steps.check.outputs.skip != 'true'
         run: |
           docker system prune -af --volumes || true
           docker builder prune -af || true
