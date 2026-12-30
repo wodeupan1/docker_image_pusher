@@ -6,8 +6,8 @@ on:
     paths:
       - 'images.txt'
   # 如需定时执行，取消下面两行注释（cron 使用 UTC 时区）
-  # schedule:
-  #   - cron: '0 2 * * *'
+  schedule:
+    - cron: '0 2 * * *'
   workflow_dispatch:
 
 jobs:
