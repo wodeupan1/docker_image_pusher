@@ -1,8 +1,6 @@
-# ascensionoid/hermes-suite
-# smanx/deepseek-harness:admin-latest
+smanx/deepseek-harness:admin-latest
 ghcr.io/wodeupan1/opencode-debian:latest
 uniterm/uniterm:latest
 uusec/waf:latest
 samwaf/samwaf:latest
-# ghcr.io/tbphp/gpt-load:2
 ghcr.io/agegr/pi-web:latest
